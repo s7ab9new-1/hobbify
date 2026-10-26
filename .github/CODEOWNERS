@@ -1,0 +1,5 @@
+# Route every pull request to the repository owner for approval.
+* @s7ab9new-1
+
+# Protect this approval policy from being changed without owner review.
+/.github/CODEOWNERS @s7ab9new-1
