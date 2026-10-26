@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "f63d0d32-2710-42fd-bcea-1d5de1a3b8d4",
     "name": "Nearby Hobbies - Local Core Flow",
-    "description": "Identity signup/login followed by Profile and Interests APIs. Run requests in order; local guardian token requires SPRING_PROFILES_ACTIVE=local.",
+    "description": "Identity signup/login, Profile and Interests, then Discovery settings and age-safe nearby search. Run requests in order; local guardian token requires SPRING_PROFILES_ACTIVE=local. Discovery consumes account/profile Kafka events asynchronously.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -41,6 +41,22 @@
     {
       "key": "profileBaseUrl",
       "value": "http://localhost:8082"
+    },
+    {
+      "value": "http://localhost:8083",
+      "key": "discoveryBaseUrl"
+    },
+    {
+      "value": "",
+      "key": "candidateEmail"
+    },
+    {
+      "value": "",
+      "key": "candidateToken"
+    },
+    {
+      "value": "",
+      "key": "candidateUserId"
     }
   ],
   "item": [
@@ -439,6 +455,269 @@
               "pm.test(\"approved teen can log in\", () => { pm.response.to.have.status(200); const r=pm.response.json(); pm.expect(r.accessToken).to.be.a(\"string\"); pm.collectionVariables.set(\"teenToken\", r.accessToken); });"
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "13 - Sign up nearby adult",
+      "request": {
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"{{candidateEmail}}\",\"password\":\"{{testPassword}}\",\"dateOfBirth\":\"1994-05-08\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/sign-up",
+        "method": "POST"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"candidateEmail\", `nearby-${Date.now()}@example.com`);"
+            ]
+          },
+          "listen": "prerequest"
+        },
+        {
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"candidate created\",()=>{pm.response.to.have.status(201);const r=pm.response.json();pm.collectionVariables.set(\"candidateToken\",r.accessToken);pm.collectionVariables.set(\"candidateUserId\",r.userId);});"
+            ]
+          },
+          "listen": "test"
+        }
+      ]
+    },
+    {
+      "name": "14 - Create nearby profile",
+      "request": {
+        "body": {
+          "mode": "raw",
+          "raw": "{\"displayName\":\"Sam Test\",\"bio\":\"Likes outdoor games.\",\"discoverable\":true}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "url": "{{profileBaseUrl}}/api/v1/me/profile",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{candidateToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PUT"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"candidate profile saved\",()=>pm.response.to.have.status(200));"
+            ]
+          },
+          "listen": "test"
+        }
+      ]
+    },
+    {
+      "name": "15 - Save nearby interests",
+      "request": {
+        "body": {
+          "mode": "raw",
+          "raw": "{\"interestIds\":[\"badminton\"]}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "url": "{{profileBaseUrl}}/api/v1/me/interests",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{candidateToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PUT"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"candidate interests saved\",()=>pm.response.to.have.status(200));"
+            ]
+          },
+          "listen": "test"
+        }
+      ]
+    },
+    {
+      "name": "16 - Save nearby adult location",
+      "request": {
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "body": {
+          "raw": "{\"latitude\":12.9816,\"longitude\":77.5946,\"radiusKm\":10}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          },
+          "mode": "raw"
+        },
+        "auth": {
+          "bearer": [
+            {
+              "value": "{{candidateToken}}",
+              "key": "token",
+              "type": "string"
+            }
+          ],
+          "type": "bearer"
+        },
+        "method": "PUT",
+        "url": "{{discoveryBaseUrl}}/api/v1/me/discovery-settings"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "exec": [
+              "pm.test(\"nearby location saved\",()=>pm.response.to.have.status(200));pm.test(\"adult radius cap returned\",()=>pm.expect(pm.response.json().maxAllowedRadiusKm).to.eql(10));"
+            ],
+            "type": "text/javascript"
+          },
+          "listen": "test"
+        }
+      ]
+    },
+    {
+      "name": "17 - Save my discovery location",
+      "request": {
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "body": {
+          "raw": "{\"latitude\":12.9716,\"longitude\":77.5946,\"radiusKm\":10}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          },
+          "mode": "raw"
+        },
+        "auth": {
+          "bearer": [
+            {
+              "value": "{{adultToken}}",
+              "key": "token",
+              "type": "string"
+            }
+          ],
+          "type": "bearer"
+        },
+        "method": "PUT",
+        "url": "{{discoveryBaseUrl}}/api/v1/me/discovery-settings"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "exec": [
+              "pm.test(\"search location saved\",()=>pm.response.to.have.status(200));"
+            ],
+            "type": "text/javascript"
+          },
+          "listen": "test"
+        }
+      ]
+    },
+    {
+      "name": "18 - Search nearby badminton players",
+      "request": {
+        "header": [
+          {
+            "value": "application/json",
+            "key": "Content-Type"
+          }
+        ],
+        "body": {
+          "raw": "{\"interestIds\":[\"badminton\"]}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          },
+          "mode": "raw"
+        },
+        "auth": {
+          "bearer": [
+            {
+              "value": "{{adultToken}}",
+              "key": "token",
+              "type": "string"
+            }
+          ],
+          "type": "bearer"
+        },
+        "method": "POST",
+        "url": "{{discoveryBaseUrl}}/api/v1/discovery/search"
+      },
+      "response": [],
+      "event": [
+        {
+          "script": {
+            "exec": [
+              "pm.test(\"nearby search succeeds\",()=>{pm.response.to.have.status(200);const ids=pm.response.json().people.map(p=>p.userId);pm.expect(ids).to.include(pm.collectionVariables.get(\"candidateUserId\"));});"
+            ],
+            "type": "text/javascript"
+          },
+          "listen": "test"
         }
       ]
     }

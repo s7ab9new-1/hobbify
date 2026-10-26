@@ -4,17 +4,33 @@ spring:
   application:
     name: discovery-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/discovery_db
-    username: app
-    password: localdev
+    url: ${DISCOVERY_DATABASE_URL:jdbc:postgresql://localhost:5432/discovery_db}
+    username: ${DISCOVERY_DATABASE_USERNAME:app}
+    password: ${DISCOVERY_DATABASE_PASSWORD:localdev}
   jpa:
+    open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
+  flyway:
+    enabled: true
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 management:
   endpoints:
     web:
       exposure:
         include: health,info
-
+app:
+  jwt:
+    # Same development key as Identity and Profile; replace before non-local deployment.
+    secret-base64: ${JWT_SECRET_BASE64:bG9jYWwtb25seS1kb250LXVzZS1pbi1wcm9kdWN0aW9uLWtleQ==}
+  discovery:
+    child-max-radius-km: 2.0
+    teen-max-radius-km: 5.0
+    adult-max-radius-km: 10.0
+    senior-max-radius-km: 10.0
+    result-limit: 50
