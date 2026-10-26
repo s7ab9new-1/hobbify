@@ -4,17 +4,28 @@ spring:
   application:
     name: profile-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/profile_db
-    username: app
-    password: localdev
+    url: ${PROFILE_DATABASE_URL:jdbc:postgresql://localhost:5432/profile_db}
+    username: ${PROFILE_DATABASE_USERNAME:app}
+    password: ${PROFILE_DATABASE_PASSWORD:localdev}
   jpa:
+    open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
+  flyway:
+    enabled: true
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
 management:
   endpoints:
     web:
       exposure:
         include: health,info
-
+app:
+  jwt:
+    # Matches Identity's development key. Replace before any non-local deployment.
+    secret-base64: ${JWT_SECRET_BASE64:bG9jYWwtb25seS1kb250LXVzZS1pbi1wcm9kdWN0aW9uLWtleQ==}
+  outbox:
+    poll-interval-ms: 1000

@@ -1,0 +1,446 @@
+{
+  "info": {
+    "_postman_id": "f63d0d32-2710-42fd-bcea-1d5de1a3b8d4",
+    "name": "Nearby Hobbies - Local Core Flow",
+    "description": "Identity signup/login followed by Profile and Interests APIs. Run requests in order; local guardian token requires SPRING_PROFILES_ACTIVE=local.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "adultEmail",
+      "value": ""
+    },
+    {
+      "key": "teenEmail",
+      "value": ""
+    },
+    {
+      "key": "guardianEmail",
+      "value": "guardian@example.com"
+    },
+    {
+      "key": "testPassword",
+      "value": "Example-Only-Password-123!"
+    },
+    {
+      "key": "adultToken",
+      "value": ""
+    },
+    {
+      "key": "teenToken",
+      "value": ""
+    },
+    {
+      "key": "guardianApprovalToken",
+      "value": ""
+    },
+    {
+      "key": "profileBaseUrl",
+      "value": "http://localhost:8082"
+    }
+  ],
+  "item": [
+    {
+      "name": "1 - Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/actuator/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"service is healthy\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql(\"UP\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Sign up adult",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/sign-up",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adultEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"dateOfBirth\": \"1996-03-12\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"adultEmail\", `adult-${Date.now()}@example.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"adult account created and active\", () => { pm.response.to.have.status(201); const r=pm.response.json(); pm.expect(r.ageBand).to.eql(\"ADULT\"); pm.expect(r.status).to.eql(\"ACTIVE\"); pm.expect(r.accessToken).to.be.a(\"string\"); pm.collectionVariables.set(\"adultToken\", r.accessToken); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Log in adult",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adultEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"login returns bearer token\", () => { pm.response.to.have.status(200); const r=pm.response.json(); pm.expect(r.accessToken).to.be.a(\"string\"); pm.collectionVariables.set(\"adultToken\", r.accessToken); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 - Get current account",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/me",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adultToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"authenticated account returned\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"adultEmail\")); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 - Create profile",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{profileBaseUrl}}/api/v1/me/profile",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"displayName\": \"Alex Test\",\n  \"bio\": \"New to the city; interested in badminton.\",\n  \"discoverable\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adultToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"profile saved\",()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().displayName).to.eql(\"Alex Test\");pm.expect(pm.response.json().discoverable).to.eql(true);});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 - Browse interest catalog",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{profileBaseUrl}}/api/v1/interests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"catalog contains interests\",()=>{pm.response.to.have.status(200);const ids=pm.response.json().map(x=>x.id);pm.expect(ids).to.include(\"badminton\");});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 - Save my interests",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{profileBaseUrl}}/api/v1/me/interests",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"interestIds\": [\n    \"badminton\",\n    \"cricket\",\n    \"singing\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adultToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"interests saved\",()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().interests.length).to.eql(3);});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 - Get my interests",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{profileBaseUrl}}/api/v1/me/interests",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adultToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"selected interests returned\",()=>{pm.response.to.have.status(200);const ids=pm.response.json().interests.map(x=>x.id);pm.expect(ids).to.include(\"badminton\");pm.expect(ids).to.include(\"cricket\");});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9 - Sign up teen",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/sign-up",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{teenEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"dateOfBirth\": \"2012-01-01\",\n  \"guardianEmail\": \"{{guardianEmail}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"teenEmail\", `teen-${Date.now()}@example.com`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"teen waits for guardian approval\", () => { pm.response.to.have.status(201); const r=pm.response.json(); pm.expect(r.ageBand).to.eql(\"TEEN\"); pm.expect(r.status).to.eql(\"PENDING_GUARDIAN\"); pm.expect(r.guardianApprovalToken).to.be.a(\"string\"); pm.collectionVariables.set(\"guardianApprovalToken\", r.guardianApprovalToken); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 - Teen login before approval (expect 403)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{teenEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"pending teen login is blocked\", () => { pm.response.to.have.status(403); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 - Approve teen locally",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/guardian/approval/decision",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"approvalToken\": \"{{guardianApprovalToken}}\",\n  \"guardianEmail\": \"{{guardianEmail}}\",\n  \"consentGranted\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"guardian approval activates account\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql(\"ACTIVE\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 - Log in teen after approval",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{teenEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"approved teen can log in\", () => { pm.response.to.have.status(200); const r=pm.response.json(); pm.expect(r.accessToken).to.be.a(\"string\"); pm.collectionVariables.set(\"teenToken\", r.accessToken); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

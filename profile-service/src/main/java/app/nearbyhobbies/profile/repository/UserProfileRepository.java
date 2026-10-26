@@ -1,0 +1,5 @@
+package app.nearbyhobbies.profile.repository;
+import app.nearbyhobbies.profile.domain.UserProfile;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+public interface UserProfileRepository extends JpaRepository<UserProfile,UUID> {}
