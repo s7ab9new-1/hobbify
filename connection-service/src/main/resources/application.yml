@@ -1,0 +1,20 @@
+server:
+  port: 8084
+spring:
+  application:
+    name: connection-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/connection_db
+    username: app
+    password: localdev
+  jpa:
+    hibernate:
+      ddl-auto: none
+  kafka:
+    bootstrap-servers: localhost:9092
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+

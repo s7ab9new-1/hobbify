@@ -1,0 +1,32 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: ${IDENTITY_DATABASE_URL}
+    username: ${IDENTITY_DATABASE_USERNAME}
+    password: ${IDENTITY_DATABASE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+app:
+  jwt:
+    secret-base64: ${JWT_SECRET_BASE64}
+    ttl-minutes: ${JWT_TTL_MINUTES:15}
+  guardian:
+    expose-approval-token: false
+  outbox:
+    poll-interval-ms: 1000

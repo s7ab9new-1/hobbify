@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${IDENTITY_DATABASE_URL:jdbc:postgresql://localhost:5432/identity_db}
+    username: ${IDENTITY_DATABASE_USERNAME:app}
+    password: ${IDENTITY_DATABASE_PASSWORD:localdev}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+app:
+  jwt:
+    # Local-only development key. Production must provide JWT_SECRET_BASE64.
+    secret-base64: ${JWT_SECRET_BASE64:bG9jYWwtb25seS1kb250LXVzZS1pbi1wcm9kdWN0aW9uLWtleQ==}
+  guardian:
+    # Local-only token visibility because no email delivery is configured yet.
+    expose-approval-token: true
