@@ -5,17 +5,17 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        skipDefaultCheckout(true)
         buildDiscarder(logRotator(numToKeepStr: '10'))
     }
 
     environment {
-        AWS_REGION    = 'ap-south-1'
-        AWS_ACCOUNT   = '970785193974'
-        ECR_REPO      = 'akhileshsinghrepo'
-        ECR_REGISTRY  = '970785193974.dkr.ecr.ap-south-1.amazonaws.com'
+        AWS_REGION       = 'ap-south-1'
+        AWS_ACCOUNT      = '970785193974'
+        ECR_REGISTRY     = '970785193974.dkr.ecr.ap-south-1.amazonaws.com'
 
-        SONAR_ORG     = 'akhileshsinghgr88'
-        SONAR_PROJECT = 'akhileshsinghgr888'
+        SONAR_ORG        = 'akhileshsinghgr888'
+        SONAR_PROJECT    = 'akhileshsinghgr888_pipeline'
     }
 
     stages {
@@ -23,7 +23,6 @@ pipeline {
         stage('Git Checkout') {
             steps {
                 echo 'Checking out Hobbify source code'
-
                 checkout scm
 
                 sh '''
@@ -36,22 +35,59 @@ pipeline {
             }
         }
 
+        stage('AWS Preflight Check') {
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Checking AWS identity..."
+
+                    aws sts get-caller-identity
+
+                    ACTUAL_ACCOUNT=$(aws sts get-caller-identity \
+                        --query Account --output text)
+
+                    if [ "$ACTUAL_ACCOUNT" != "$AWS_ACCOUNT" ]; then
+                        echo "ERROR: Incorrect AWS account"
+                        exit 1
+                    fi
+
+                    echo "Checking ECR repositories..."
+
+                    aws ecr describe-repositories \
+                        --region "$AWS_REGION" \
+                        --repository-names \
+                        identity-service \
+                        profile-service \
+                        discovery-service \
+                        connection-service
+
+                    echo "AWS preflight check successful"
+                '''
+            }
+        }
+
         stage('Maven Build') {
             steps {
-                echo 'Building all four microservices'
+                echo 'Building all four microservices using Maven'
 
                 sh '''
+                    set -e
                     mvn -B clean package -DskipTests
+                '''
 
-                    echo "Checking generated JAR files"
+                echo 'Checking generated JAR files'
 
-                    for service in identity-service \
-                                  profile-service \
-                                  discovery-service \
-                                  connection-service
+                sh '''
+                    set -e
+
+                    for service in identity-service profile-service discovery-service connection-service
                     do
-                        echo "========== $service =========="
+                        echo "Checking $service"
+
                         ls -lh "$service"/target/*.jar
+
+                        jar tf "$service"/target/*.jar | grep -m 1 'BOOT-INF/'
                     done
                 '''
             }
@@ -59,94 +95,97 @@ pipeline {
 
         stage('SonarCloud Analysis') {
             steps {
-                echo 'Starting SonarCloud code analysis'
+                echo 'Running SonarCloud code analysis'
 
                 withCredentials([
                     string(
-                        credentialsId: 'sonarcloud-token',
+                        credentialsId: 'sonarqube',
                         variable: 'SONAR_TOKEN'
                     )
                 ]) {
                     sh '''
+                        set -e
+
                         mvn -B sonar:sonar \
-                          -Dsonar.organization=${SONAR_ORG} \
-                          -Dsonar.projectKey=${SONAR_PROJECT} \
+                          -Dsonar.organization="$SONAR_ORG" \
+                          -Dsonar.projectKey="$SONAR_PROJECT" \
                           -Dsonar.host.url=https://sonarcloud.io \
-                          -Dsonar.token=${SONAR_TOKEN}
+                          -Dsonar.token="$SONAR_TOKEN"
                     '''
+                }
+            }
+        }
+
+        stage('Prepare Docker Image Tag') {
+            steps {
+                script {
+                    def commit = sh(
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${commit}"
+
+                    echo "Docker image tag: ${env.IMAGE_TAG}"
                 }
             }
         }
 
         stage('Docker Build') {
             steps {
-                script {
-                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-" +
-                        sh(
-                            script: 'git rev-parse --short=7 HEAD',
-                            returnStdout: true
-                        ).trim()
-                }
+                echo 'Building Docker images for all microservices'
 
                 sh '''
                     set -e
 
-                    echo "Building Docker images"
-
-                    for service in identity-service \
-                                  profile-service \
-                                  discovery-service \
-                                  connection-service
+                    for service in identity-service profile-service discovery-service connection-service
                     do
-                        echo "Building $service"
+                        echo "Building Docker image for $service"
 
                         docker build \
-                          -t ${ECR_REGISTRY}/${ECR_REPO}:${service}-${IMAGE_TAG} \
-                          -t ${ECR_REGISTRY}/${ECR_REPO}:${service}-latest \
-                          ./$service
+                          -t "$ECR_REGISTRY/$service:$IMAGE_TAG" \
+                          -t "$ECR_REGISTRY/$service:latest" \
+                          "./$service"
                     done
 
-                    echo "Docker images created successfully"
-
-                    docker images | grep ${ECR_REPO}
+                    echo "All Docker images built successfully"
+                    docker images
                 '''
             }
         }
 
         stage('AWS ECR Login') {
             steps {
-                echo 'Authenticating with AWS ECR'
+                echo 'Logging in to Amazon ECR'
 
                 sh '''
+                    set -e
+
                     aws ecr get-login-password \
-                      --region ${AWS_REGION} |
+                      --region "$AWS_REGION" | \
                     docker login \
                       --username AWS \
-                      --password-stdin ${ECR_REGISTRY}
+                      --password-stdin "$ECR_REGISTRY"
                 '''
             }
         }
 
-        stage('Push Images to AWS ECR') {
+        stage('Push Images to ECR') {
             steps {
+                echo 'Pushing all four microservice images to ECR'
+
                 sh '''
                     set -e
 
-                    for service in identity-service \
-                                  profile-service \
-                                  discovery-service \
-                                  connection-service
+                    for service in identity-service profile-service discovery-service connection-service
                     do
-                        echo "Pushing $service to AWS ECR"
+                        echo "Pushing $service:$IMAGE_TAG"
 
-                        docker push \
-                          ${ECR_REGISTRY}/${ECR_REPO}:${service}-${IMAGE_TAG}
-
-                        docker push \
-                          ${ECR_REGISTRY}/${ECR_REPO}:${service}-latest
+                        docker push "$ECR_REGISTRY/$service:$IMAGE_TAG"
+                        docker push "$ECR_REGISTRY/$service:latest"
                     done
 
-                    echo "All four images pushed successfully"
+                    echo "All images pushed successfully"
                 '''
             }
         }
@@ -156,21 +195,27 @@ pipeline {
         success {
             echo '''
             ==========================================
-              HOBBIFY CI/CD PIPELINE SUCCESSFUL
-              Maven Build       : SUCCESS
-              SonarCloud        : SUCCESS
-              Docker Build      : SUCCESS
-              AWS ECR Push      : SUCCESS
+            HOBBIFY CI PIPELINE COMPLETED SUCCESSFULLY
             ==========================================
+            Maven Build       : SUCCESS
+            SonarCloud        : SUCCESS
+            Docker Build      : SUCCESS
+            AWS ECR Push      : SUCCESS
             '''
         }
 
         failure {
-            echo 'HOBBIFY PIPELINE FAILED. Check the failed stage.'
+            echo '''
+            ==========================================
+            HOBBIFY CI PIPELINE FAILED
+            ==========================================
+            Please check the Jenkins Console Output
+            to identify the failed stage.
+            '''
         }
 
         always {
-            echo "Pipeline execution completed: ${env.BUILD_NUMBER}"
+            echo 'Hobbify pipeline execution completed.'
         }
     }
 }
