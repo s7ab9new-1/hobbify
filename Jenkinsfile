@@ -106,7 +106,7 @@ pipeline {
                     sh '''
                         set -e
 
-                        mvn -B sonar:sonar \
+                        mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
                           -Dsonar.organization="$SONAR_ORG" \
                           -Dsonar.projectKey="$SONAR_PROJECT" \
                           -Dsonar.host.url=https://sonarcloud.io \
