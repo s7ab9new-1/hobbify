@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -10,12 +9,15 @@ pipeline {
     }
 
     environment {
-        AWS_REGION       = 'ap-south-1'
-        AWS_ACCOUNT      = '970785193974'
-        ECR_REGISTRY     = '970785193974.dkr.ecr.ap-south-1.amazonaws.com'
+        AWS_REGION   = 'ap-south-1'
+        AWS_ACCOUNT  = '970785193974'
+        ECR_REGISTRY = '970785193974.dkr.ecr.ap-south-1.amazonaws.com'
 
-        SONAR_ORG        = 'akhileshsinghgr888'
-        SONAR_PROJECT    = 'akhileshsinghgr888_pipeline'
+        EKS_CLUSTER  = 'hobbify-eks'
+        K8S_NAMESPACE = 'hobbify'
+
+        SONAR_ORG     = 'akhileshsinghgr888'
+        SONAR_PROJECT = 'akhileshsinghgr888_pipeline'
     }
 
     stages {
@@ -26,6 +28,7 @@ pipeline {
                 checkout scm
 
                 sh '''
+                    set -e
                     echo "Current branch:"
                     git branch --show-current
 
@@ -41,7 +44,6 @@ pipeline {
                     set -e
 
                     echo "Checking AWS identity..."
-
                     aws sts get-caller-identity
 
                     ACTUAL_ACCOUNT=$(aws sts get-caller-identity \
@@ -74,19 +76,11 @@ pipeline {
                 sh '''
                     set -e
                     mvn -B clean package -DskipTests
-                '''
-
-                echo 'Checking generated JAR files'
-
-                sh '''
-                    set -e
 
                     for service in identity-service profile-service discovery-service connection-service
                     do
-                        echo "Checking $service"
-
+                        echo "Checking $service JAR"
                         ls -lh "$service"/target/*.jar
-
                         jar tf "$service"/target/*.jar | grep -m 1 'BOOT-INF/'
                     done
                 '''
@@ -149,7 +143,6 @@ pipeline {
                     done
 
                     echo "All Docker images built successfully"
-                    docker images
                 '''
             }
         }
@@ -189,27 +182,113 @@ pipeline {
                 '''
             }
         }
+
+        stage('EKS Preflight Check') {
+            steps {
+                echo 'Connecting Jenkins to Amazon EKS'
+
+                sh '''
+                    set -e
+
+                    if ! command -v kubectl >/dev/null 2>&1; then
+                        echo "ERROR: kubectl is not installed on Jenkins agent"
+                        exit 1
+                    fi
+
+                    aws eks update-kubeconfig \
+                      --region "$AWS_REGION" \
+                      --name "$EKS_CLUSTER"
+
+                    kubectl get nodes
+
+                    kubectl get namespace "$K8S_NAMESPACE" \
+                      || kubectl create namespace "$K8S_NAMESPACE"
+
+                    echo "EKS connection successful"
+                '''
+            }
+        }
+
+        stage('Deploy to EKS') {
+            steps {
+                echo 'Deploying Hobbify microservices to EKS'
+
+                sh '''
+                    set -e
+
+                    for service in identity-service profile-service discovery-service connection-service
+                    do
+                        case "$service" in
+                            identity-service) port=8081 ;;
+                            profile-service) port=8082 ;;
+                            discovery-service) port=8083 ;;
+                            connection-service) port=8084 ;;
+                        esac
+
+                        echo "Deploying $service with image tag $IMAGE_TAG"
+
+                        kubectl create deployment "$service" \
+                          --image="$ECR_REGISTRY/$service:$IMAGE_TAG" \
+                          --port="$port" \
+                          --namespace="$K8S_NAMESPACE" \
+                          --dry-run=client -o yaml | kubectl apply -f -
+
+                        kubectl set image deployment/"$service" \
+                          "$service=$ECR_REGISTRY/$service:$IMAGE_TAG" \
+                          --namespace="$K8S_NAMESPACE"
+                    done
+
+                    echo "All deployment updates submitted to Kubernetes"
+                '''
+            }
+        }
+
+        stage('Verify EKS Deployment') {
+            steps {
+                echo 'Checking Kubernetes deployment rollout'
+
+                sh '''
+                    set -e
+
+                    for service in identity-service profile-service discovery-service connection-service
+                    do
+                        echo "Checking rollout for $service"
+
+                        kubectl rollout status deployment/"$service" \
+                          --namespace="$K8S_NAMESPACE" \
+                          --timeout=180s
+                    done
+
+                    echo "Final pod status:"
+                    kubectl get pods -n "$K8S_NAMESPACE" -o wide
+
+                    echo "All four deployments are ready"
+                '''
+            }
+        }
     }
 
     post {
         success {
             echo '''
             ==========================================
-            HOBBIFY CI PIPELINE COMPLETED SUCCESSFULLY
+            HOBBIFY CI/CD PIPELINE COMPLETED
             ==========================================
             Maven Build       : SUCCESS
             SonarCloud        : SUCCESS
             Docker Build      : SUCCESS
             AWS ECR Push      : SUCCESS
+            EKS Deployment    : SUCCESS
+            Rollout Check     : SUCCESS
             '''
         }
 
         failure {
             echo '''
             ==========================================
-            HOBBIFY CI PIPELINE FAILED
+            HOBBIFY CI/CD PIPELINE FAILED
             ==========================================
-            Please check the Jenkins Console Output
+            Check the Jenkins Console Output
             to identify the failed stage.
             '''
         }
@@ -219,4 +298,3 @@ pipeline {
         }
     }
 }
-
