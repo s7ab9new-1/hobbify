@@ -72,11 +72,10 @@ pipeline {
 
         stage('Maven Build') {
             steps {
-                echo 'Building all four microservices'
+                echo 'Building all four microservices using Maven'
 
                 sh '''
                     set -e
-
                     mvn -B clean package -DskipTests
 
                     for service in identity-service profile-service discovery-service connection-service
@@ -91,7 +90,7 @@ pipeline {
 
         stage('SonarCloud Analysis') {
             steps {
-                echo 'Running SonarCloud analysis'
+                echo 'Running SonarCloud code analysis'
 
                 withCredentials([
                     string(
@@ -129,14 +128,14 @@ pipeline {
 
         stage('Docker Build') {
             steps {
-                echo 'Building Docker images'
+                echo 'Building Docker images for all microservices'
 
                 sh '''
                     set -e
 
                     for service in identity-service profile-service discovery-service connection-service
                     do
-                        echo "Building $service"
+                        echo "Building Docker image for $service"
 
                         docker build \
                           -t "$ECR_REGISTRY/$service:$IMAGE_TAG" \
@@ -157,7 +156,7 @@ pipeline {
                     set -e
 
                     aws ecr get-login-password \
-                      --region "$AWS_REGION" |
+                      --region "$AWS_REGION" | \
                     docker login \
                       --username AWS \
                       --password-stdin "$ECR_REGISTRY"
@@ -167,7 +166,7 @@ pipeline {
 
         stage('Push Images to ECR') {
             steps {
-                echo 'Pushing all four images to ECR'
+                echo 'Pushing all four microservice images to ECR'
 
                 sh '''
                     set -e
@@ -193,7 +192,7 @@ pipeline {
                     set -e
 
                     if ! command -v kubectl >/dev/null 2>&1; then
-                        echo "ERROR: kubectl is not installed"
+                        echo "ERROR: kubectl is not installed on Jenkins agent"
                         exit 1
                     fi
 
@@ -201,12 +200,10 @@ pipeline {
                       --region "$AWS_REGION" \
                       --name "$EKS_CLUSTER"
 
-                    echo "Checking namespace..."
-
-                    kubectl get namespace "$K8S_NAMESPACE"
+                    echo "Checking Hobbify namespace access..."
+                    kubectl get pods -n "$K8S_NAMESPACE"
 
                     echo "Checking deployment permissions..."
-
                     kubectl auth can-i create deployments -n "$K8S_NAMESPACE"
                     kubectl auth can-i patch deployments -n "$K8S_NAMESPACE"
 
@@ -217,7 +214,7 @@ pipeline {
 
         stage('Deploy to EKS') {
             steps {
-                echo 'Deploying Hobbify microservices'
+                echo 'Deploying Hobbify microservices to EKS'
 
                 sh '''
                     set -e
@@ -231,7 +228,7 @@ pipeline {
                             connection-service) port=8084 ;;
                         esac
 
-                        echo "Deploying $service with tag $IMAGE_TAG"
+                        echo "Deploying $service with image tag $IMAGE_TAG"
 
                         kubectl create deployment "$service" \
                           --image="$ECR_REGISTRY/$service:$IMAGE_TAG" \
@@ -244,41 +241,31 @@ pipeline {
                           --namespace="$K8S_NAMESPACE"
                     done
 
-                    echo "All four deployment updates submitted"
+                    echo "All deployment updates submitted to Kubernetes"
                 '''
             }
         }
 
         stage('Verify EKS Deployment') {
             steps {
-                echo 'Verifying deployed image versions'
+                echo 'Checking Kubernetes deployment rollout'
 
                 sh '''
                     set -e
 
                     for service in identity-service profile-service discovery-service connection-service
                     do
-                        EXPECTED_IMAGE="$ECR_REGISTRY/$service:$IMAGE_TAG"
+                        echo "Checking rollout for $service"
 
-                        ACTUAL_IMAGE=$(kubectl get deployment "$service" \
+                        kubectl rollout status deployment/"$service" \
                           --namespace="$K8S_NAMESPACE" \
-                          -o jsonpath='{.spec.template.spec.containers[0].image}')
-
-                        echo "$service expected: $EXPECTED_IMAGE"
-                        echo "$service actual:   $ACTUAL_IMAGE"
-
-                        if [ "$ACTUAL_IMAGE" != "$EXPECTED_IMAGE" ]; then
-                            echo "ERROR: Image verification failed for $service"
-                            exit 1
-                        fi
+                          --timeout=180s
                     done
 
-                    echo "Deployment image verification successful"
-
-                    echo "Current pod status:"
+                    echo "Final pod status:"
                     kubectl get pods -n "$K8S_NAMESPACE" -o wide
 
-                    echo "Note: Pod application health is not validated in this stage."
+                    echo "All four deployments are ready"
                 '''
             }
         }
@@ -295,10 +282,7 @@ pipeline {
             Docker Build      : SUCCESS
             AWS ECR Push      : SUCCESS
             EKS Deployment    : SUCCESS
-            Image Verification: SUCCESS
-
-            Application pod health requires
-            separate verification.
+            Rollout Check     : SUCCESS
             '''
         }
 
@@ -307,8 +291,8 @@ pipeline {
             ==========================================
             HOBBIFY CI/CD PIPELINE FAILED
             ==========================================
-            Check Jenkins Console Output
-            for the failed stage.
+            Check the Jenkins Console Output
+            to identify the failed stage.
             '''
         }
 
